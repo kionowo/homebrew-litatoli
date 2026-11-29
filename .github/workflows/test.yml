@@ -1,0 +1,41 @@
+name: Test formula
+
+# Installs the formula on both Mac architectures with the real `brew install`.
+# Runs on every push, including the version bumps that litatoli's release
+# workflow commits here.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # Homebrew downloads without credentials. Until the release is public
+      # (litatoli is a private repository, v0.1.0 a draft), skip rather than
+      # fail, and say why.
+      - name: Check the release binary is publicly downloadable
+        id: reachable
+        run: |
+          url=$(ruby -e 'f = File.read("Formula/litatoli.rb"); v = f[/version "([^"]+)"/, 1]; puts "https://github.com/kionowo/litatoli/releases/download/v#{v}/SHA256SUMS"')
+          if curl -fsIL -o /dev/null "$url"; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::$url is not publicly downloadable yet; skipping the install test."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: brew install and test
+        if: steps.reachable.outputs.ok == 'true'
+        run: |
+          brew tap kionowo/litatoli "$GITHUB_WORKSPACE"
+          brew install kionowo/litatoli/litatoli
+          brew test kionowo/litatoli/litatoli
+          litatoli --help
